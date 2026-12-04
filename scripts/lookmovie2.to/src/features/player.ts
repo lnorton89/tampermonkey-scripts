@@ -6,6 +6,7 @@ import {
 } from '../config/constants';
 import { createVideoControls, findActiveVideo, waitForBody } from '@userscripts/core';
 import { appState } from '../core/state';
+import { readWindowValue } from '../core/utils';
 import type { EpisodeRecord } from '../domain/episodes';
 import { cancelAutoNextCountdown, startAutoNextCountdown } from './autoNext';
 import { attachBufferingIndicator } from './bufferingIndicator';
@@ -146,11 +147,36 @@ export function exitActiveVideoFullscreen(): boolean {
   return handled;
 }
 
-// Switches episodes the way the site's own episode picker does: rewrite the hash, then fire the
-// event its player listens for. The site's "switch-next-episode" event isn't used because it
-// relies on an index that is stale when the page was opened on an episode URL.
+// The site's Vue episode picker (`window.VueEpisodesSwitcher`); seasons and episodes are keyed by
+// their numbers as strings.
+interface EpisodesSwitcher {
+  currentSeason: string;
+  currentEpisode: string;
+  seasons?: Record<string, { episodes?: Record<string, unknown> } | undefined>;
+  updateHash?: () => void;
+}
+
+// Switches episodes through the site's own episode picker. Its updateHash rewrites the hash, fires
+// the ChangedEpisodeHash event the player reloads on, and moves `window.currentEpisodeIndex`, which
+// the rebuilt player reads for its title, Next Episode button and up-next card. Firing the event
+// alone loads the new stream but leaves that index on the old episode, so the up-next card at the
+// end "advances" to the episode already playing. The site's "switch-next-episode" event isn't used
+// because it steps from that index rather than from the episode in the URL.
 export function switchToShowEpisode(episode: EpisodeRecord): void {
-  history.replaceState(null, '', `#S${episode.season}-E${episode.episode}-${episode.idEpisode}`);
+  const switcher = readWindowValue('VueEpisodesSwitcher') as EpisodesSwitcher | undefined;
+  const season = String(episode.season);
+  const episodeNumber = String(episode.episode);
+  if (
+    typeof switcher?.updateHash === 'function' &&
+    switcher.seasons?.[season]?.episodes?.[episodeNumber]
+  ) {
+    switcher.currentSeason = season;
+    switcher.currentEpisode = episodeNumber;
+    switcher.updateHash();
+    return;
+  }
+
+  history.replaceState(null, '', `#S${season}-E${episodeNumber}-${episode.idEpisode}`);
   window.dispatchEvent(new Event('ChangedEpisodeHash'));
 }
 

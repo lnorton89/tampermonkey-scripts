@@ -66,8 +66,8 @@ function handleKeydown(event: KeyboardEvent): void {
   }
 }
 
-// The control bar's Next Episode button relies on the same stale index as the site's
-// switch-next-episode event, so it goes through the exact next episode instead.
+// The control bar's Next Episode button fires the site's switch-next-episode event, which steps from
+// the site's episode index, so it goes through the exact next episode after the URL's instead.
 function handleNextEpisodeButton(event: MouseEvent): void {
   const target = event.target as Partial<Element> | null;
   const button =
