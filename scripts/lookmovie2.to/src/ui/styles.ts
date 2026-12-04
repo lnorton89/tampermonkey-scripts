@@ -1494,23 +1494,25 @@ export function getUiStyleText() {
         }
 
         .${SCRIPT_ID}-episode-card-title {
-            min-height: 1.35em;
-            margin: 2px 0 6px !important;
+            min-height: 20px;
+            margin: 0 0 8px !important;
             overflow: hidden;
             white-space: nowrap;
             text-overflow: ellipsis;
-            color: #e2e8f0 !important;
-            font: 700 14px/1.35 Arial, sans-serif !important;
+            color: #fcd34d !important;
+            font: 600 14px/20px Nunito, Arial, sans-serif !important;
         }
 
+        /* Sits on the poster, like the home page's "+ Movie" pill, so the show name gets the
+           card's full width. */
         .${SCRIPT_ID}-episode-watch-button {
             position: absolute;
-            top: 12px;
-            right: 12px;
+            top: 8px;
+            left: 8px;
             z-index: 5;
             border: 0;
             border-radius: 999px;
-            padding: 8px 10px;
+            padding: 6px 9px;
             background: rgba(15, 23, 42, 0.92);
             color: #e2e8f0;
             font: 700 12px/1 Arial, sans-serif;

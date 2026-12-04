@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         LookMovie2 Enhancer
-// @version      1.2.0.202612042043
+// @version      1.2.0.202612042208
 // @namespace    https://github.com/lnorton89/tampermonkey-scripts
 // @description  Combines playback helpers with a persistent show watchlist for latest episode tracking.
 // @author       Lawrence
@@ -1516,23 +1516,25 @@ Error generating stack: `+l.message+`
         }
 
         .${r}-episode-card-title {
-            min-height: 1.35em;
-            margin: 2px 0 6px !important;
+            min-height: 20px;
+            margin: 0 0 8px !important;
             overflow: hidden;
             white-space: nowrap;
             text-overflow: ellipsis;
-            color: #e2e8f0 !important;
-            font: 700 14px/1.35 Arial, sans-serif !important;
+            color: #fcd34d !important;
+            font: 600 14px/20px Nunito, Arial, sans-serif !important;
         }
 
+        /* Sits on the poster, like the home page's "+ Movie" pill, so the show name gets the
+           card's full width. */
         .${r}-episode-watch-button {
             position: absolute;
-            top: 12px;
-            right: 12px;
+            top: 8px;
+            left: 8px;
             z-index: 5;
             border: 0;
             border-radius: 999px;
-            padding: 8px 10px;
+            padding: 6px 9px;
             background: rgba(15, 23, 42, 0.92);
             color: #e2e8f0;
             font: 700 12px/1 Arial, sans-serif;
@@ -1780,9 +1782,36 @@ Error generating stack: `+l.message+`
     margin: 0 !important;
   }
 
-  .tv-episodes-list .episode-item .mv-item-infor p {
-    font-size: 14px !important;
-    line-height: 1.5 !important;
+  /* The site's show name is small dim-blue text and its description light grey. The show name
+     takes the home page's title style (bold white uppercase Dosis), larger, with the episode
+     number and a normal-weight description in one font below it. */
+  .tv-episodes-list .episode-item .mv-item-infor {
+    padding: 14px 16px !important;
+  }
+
+  .tv-episodes-list .episode-item .mv-item-infor h6,
+  .tv-episodes-list .episode-item .mv-item-infor h6 a {
+    margin: 0 0 6px !important;
+    color: #fff !important;
+    font: 700 19px/24px Dosis, Arial, sans-serif !important;
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+  }
+
+  .tv-episodes-list .episode-item .mv-item-infor h6 {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .tv-episodes-list .episode-item .mv-item-infor h6 a {
+    margin: 0 !important;
+  }
+
+  .tv-episodes-list .episode-item .mv-item-infor h5 {
+    margin: 0 0 4px !important;
+    color: #7dd3fc !important;
+    font: 700 15px/20px Nunito, Arial, sans-serif !important;
   }
 
   /* The poster alone sets each card's height. contain: size stops the text column from adding
@@ -1799,6 +1828,8 @@ Error generating stack: `+l.message+`
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 3;
     max-height: none !important;
+    color: #cbd5e1 !important;
+    font: 400 14px/20px Nunito, Arial, sans-serif !important;
     overflow: hidden !important;
   }
 

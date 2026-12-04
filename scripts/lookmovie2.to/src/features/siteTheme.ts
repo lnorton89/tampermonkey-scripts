@@ -97,9 +97,36 @@ const SITE_THEME_CSS = `
     margin: 0 !important;
   }
 
-  .tv-episodes-list .episode-item .mv-item-infor p {
-    font-size: 14px !important;
-    line-height: 1.5 !important;
+  /* The site's show name is small dim-blue text and its description light grey. The show name
+     takes the home page's title style (bold white uppercase Dosis), larger, with the episode
+     number and a normal-weight description in one font below it. */
+  .tv-episodes-list .episode-item .mv-item-infor {
+    padding: 14px 16px !important;
+  }
+
+  .tv-episodes-list .episode-item .mv-item-infor h6,
+  .tv-episodes-list .episode-item .mv-item-infor h6 a {
+    margin: 0 0 6px !important;
+    color: #fff !important;
+    font: 700 19px/24px Dosis, Arial, sans-serif !important;
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+  }
+
+  .tv-episodes-list .episode-item .mv-item-infor h6 {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .tv-episodes-list .episode-item .mv-item-infor h6 a {
+    margin: 0 !important;
+  }
+
+  .tv-episodes-list .episode-item .mv-item-infor h5 {
+    margin: 0 0 4px !important;
+    color: #7dd3fc !important;
+    font: 700 15px/20px Nunito, Arial, sans-serif !important;
   }
 
   /* The poster alone sets each card's height. contain: size stops the text column from adding
@@ -116,6 +143,8 @@ const SITE_THEME_CSS = `
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 3;
     max-height: none !important;
+    color: #cbd5e1 !important;
+    font: 400 14px/20px Nunito, Arial, sans-serif !important;
     overflow: hidden !important;
   }
 
