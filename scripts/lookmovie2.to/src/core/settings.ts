@@ -1,10 +1,7 @@
 import { appState } from './state';
 import { normalizeSettings, persistSettings } from './storage';
-import { syncModalState } from '../ui';
-import { removeWindowedFullscreenFallback } from '../features/player';
+import { notifyUiChanged } from './events';
 import { restartNtfyRemote } from '../features/ntfyRemote';
-import { ensureInTheatersSection } from '../features/inTheaters';
-import { syncSiteTheme } from '../features/siteTheme';
 import { NTFY_REMOTE_RESTART_DEBOUNCE_MS, type Settings } from '../config/constants';
 
 let ntfyRestartTimer = 0;
@@ -17,32 +14,18 @@ function scheduleNtfyRemoteRestart(): void {
 }
 
 export function saveSettings(nextSettings: Settings): void {
-  const previousNtfySettings = {
-    ntfyRemoteEnabled: appState.settings.ntfyRemoteEnabled,
-    ntfyServer: appState.settings.ntfyServer,
-    ntfyTopic: appState.settings.ntfyTopic,
-    ntfyControlTopic: appState.settings.ntfyControlTopic,
-    ntfyCommandSecret: appState.settings.ntfyCommandSecret,
-  };
-
+  const previous = appState.settings;
   appState.settings = normalizeSettings(nextSettings);
-
   persistSettings(appState.settings);
-  syncModalState();
-  syncSiteTheme();
-  ensureInTheatersSection();
+  notifyUiChanged();
 
-  if (!appState.settings.autoFullscreen || !appState.settings.windowedFullscreen) {
-    removeWindowedFullscreenFallback();
-    appState.fullscreenTriggered = false;
-  }
-
+  const next = appState.settings;
   if (
-    previousNtfySettings.ntfyRemoteEnabled !== appState.settings.ntfyRemoteEnabled ||
-    previousNtfySettings.ntfyServer !== appState.settings.ntfyServer ||
-    previousNtfySettings.ntfyTopic !== appState.settings.ntfyTopic ||
-    previousNtfySettings.ntfyControlTopic !== appState.settings.ntfyControlTopic ||
-    previousNtfySettings.ntfyCommandSecret !== appState.settings.ntfyCommandSecret
+    previous.ntfyRemoteEnabled !== next.ntfyRemoteEnabled ||
+    previous.ntfyServer !== next.ntfyServer ||
+    previous.ntfyTopic !== next.ntfyTopic ||
+    previous.ntfyControlTopic !== next.ntfyControlTopic ||
+    previous.ntfyCommandSecret !== next.ntfyCommandSecret
   ) {
     scheduleNtfyRemoteRestart();
   }

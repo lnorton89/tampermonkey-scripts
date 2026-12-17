@@ -1,4 +1,5 @@
 import { SCRIPT_ID } from '../config/constants';
+import { getActiveVideo, getPlayerContainer } from '../core/videoPlayer';
 
 // A plain-text readout in the player's corner (toggled with D) for diagnosing lag: whether frames
 // are being dropped, whether the stream changed resolution, whether it is buffering, and whether
@@ -21,10 +22,6 @@ let lastSample: Sample | null = null;
 let worstFrameGap = 0;
 let lastFrameAt = 0;
 
-function getVideo(): HTMLVideoElement | null {
-  return document.querySelector<HTMLVideoElement>('#video_player video');
-}
-
 function getBufferedAhead(video: HTMLVideoElement): number {
   const { buffered, currentTime } = video;
   for (let index = 0; index < buffered.length; index += 1) {
@@ -34,14 +31,6 @@ function getBufferedAhead(video: HTMLVideoElement): number {
   }
 
   return 0;
-}
-
-function getFullscreenMode(): string {
-  if (document.fullscreenElement) {
-    return 'native';
-  }
-
-  return document.getElementById(`${SCRIPT_ID}-fullscreen-style`) ? 'windowed' : 'off';
 }
 
 // The longest gap between animation frames shows main-thread stalls, separate from video decoding.
@@ -55,13 +44,14 @@ function trackFrames(now: number): void {
 }
 
 function render(): void {
-  const video = getVideo();
+  const video = getActiveVideo();
   if (!panel || !video) {
     return;
   }
 
-  if (panel.parentElement !== video.closest('#video_player')) {
-    video.closest('#video_player')?.appendChild(panel);
+  const container = getPlayerContainer();
+  if (container && panel.parentElement !== container) {
+    container.appendChild(panel);
   }
 
   const quality = video.getVideoPlaybackQuality();
@@ -90,7 +80,7 @@ function render(): void {
     `dropped   ${dropped}/s (${droppedPercent.toFixed(0)}%)  total ${sample.dropped} (${totalPercent.toFixed(1)}%)`,
     `buffer    ${getBufferedAhead(video).toFixed(1)}s ahead  readyState ${video.readyState}`,
     `jank      worst frame gap ${Math.round(worstFrameGap)}ms`,
-    `fullscr   ${getFullscreenMode()}  ${video.paused ? 'paused' : 'playing'}`,
+    `fullscr   ${document.fullscreenElement ? 'native' : 'off'}  ${video.paused ? 'paused' : 'playing'}`,
   ].join('\n');
   worstFrameGap = 0;
 }
@@ -106,7 +96,7 @@ export function togglePlaybackStats(): boolean {
     return true;
   }
 
-  if (!getVideo()) {
+  if (!getActiveVideo()) {
     return false;
   }
 

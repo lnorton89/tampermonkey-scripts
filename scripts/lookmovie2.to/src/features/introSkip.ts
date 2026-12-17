@@ -1,4 +1,4 @@
-import type { UnknownRecord } from '@userscripts/core';
+import { onDomChange, type UnknownRecord } from '@userscripts/core';
 import { SCRIPT_ID } from '../config/constants';
 import { appState } from '../core/state';
 import {
@@ -7,7 +7,13 @@ import {
   type IntroTime,
   type IntroTimes,
 } from '../core/storage';
-import { startAutoNextCountdown } from './autoNext';
+import {
+  getActiveVideo,
+  getEpisodeKey,
+  getPlayerContainer,
+  isShowPlayPage,
+  playNextEpisode,
+} from '../core/videoPlayer';
 
 const INTRO_CLASS = `${SCRIPT_ID}-intro`;
 // Leave the last moment of the intro alone so a skip never lands past the end of it.
@@ -19,10 +25,11 @@ type SavedIntro = IntroTime & { start: number; end: number };
 
 let introTimes: IntroTimes | null = null;
 let markingStart: number | null = null;
-let skippedOnHash = '';
-let creditsTriggeredOnHash = '';
+let skippedOnKey = '';
+let creditsTriggeredOnKey = '';
 let controls: HTMLDivElement | null = null;
 let toastTimer = 0;
+const boundVideos = new WeakSet<HTMLVideoElement>();
 
 function getIntroTimes(): IntroTimes {
   if (!introTimes) {
@@ -70,10 +77,6 @@ export function formatClock(seconds: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
-function getVideo(): HTMLVideoElement | null {
-  return document.querySelector('#video_player video');
-}
-
 function isInIntro(saved: SavedIntro | null, time: number): saved is SavedIntro {
   return !!saved && time >= saved.start && time < saved.end - SKIP_END_MARGIN_SECONDS;
 }
@@ -99,13 +102,13 @@ export function showPlayerToast(message: string): void {
 
 // Jumps past the saved intro if playback is inside it. Used by the S shortcut.
 export function skipIntroNow(): boolean {
-  const video = getVideo();
+  const video = getActiveVideo();
   const saved = getSavedIntro();
   if (!video || !isInIntro(saved, video.currentTime)) {
     return false;
   }
 
-  skippedOnHash = location.hash;
+  skippedOnKey = getEpisodeKey();
   video.currentTime = saved.end;
   showPlayerToast('Skipped intro');
   return true;
@@ -135,7 +138,7 @@ function buildIntroRow(buttonClass: string, onChange: () => void): HTMLDivElemen
     const start = markingStart;
     row.append(
       makeButton(`Mark end (from ${formatClock(start)})`, buttonClass, () => {
-        const video = getVideo();
+        const video = getActiveVideo();
         const end = video ? video.currentTime : 0;
         if (end - start < MIN_INTRO_SECONDS) {
           showPlayerToast(`Play past the intro first (at least ${MIN_INTRO_SECONDS}s).`);
@@ -144,7 +147,7 @@ function buildIntroRow(buttonClass: string, onChange: () => void): HTMLDivElemen
 
         updateSavedTimes({ start, end });
         markingStart = null;
-        skippedOnHash = location.hash;
+        skippedOnKey = getEpisodeKey();
         showPlayerToast(`Intro saved: ${formatClock(start)}–${formatClock(end)}`);
         onChange();
       }),
@@ -160,7 +163,7 @@ function buildIntroRow(buttonClass: string, onChange: () => void): HTMLDivElemen
       range,
       makeButton('Clear', buttonClass, () => {
         updateSavedTimes({ start: undefined, end: undefined });
-        updateSkipButton(getVideo());
+        updateSkipButton(getActiveVideo());
         showPlayerToast('Intro cleared for this show.');
         onChange();
       })
@@ -168,7 +171,7 @@ function buildIntroRow(buttonClass: string, onChange: () => void): HTMLDivElemen
   } else {
     row.append(
       makeButton('Mark start here', buttonClass, () => {
-        const video = getVideo();
+        const video = getActiveVideo();
         markingStart = video ? video.currentTime : 0;
         showPlayerToast('Now play to the end of the intro and mark it.');
         onChange();
@@ -201,14 +204,14 @@ function buildCreditsRow(buttonClass: string, onChange: () => void): HTMLDivElem
   } else {
     row.append(
       makeButton('Mark credits start here', buttonClass, () => {
-        const video = getVideo();
+        const video = getActiveVideo();
         if (!video || !Number.isFinite(video.duration)) {
           return;
         }
 
         const creditsFromEnd = video.duration - video.currentTime;
         updateSavedTimes({ creditsFromEnd });
-        creditsTriggeredOnHash = location.hash;
+        creditsTriggeredOnKey = getEpisodeKey();
         showPlayerToast(`Credits saved: last ${formatClock(creditsFromEnd)} of each episode.`);
         onChange();
       })
@@ -218,7 +221,7 @@ function buildCreditsRow(buttonClass: string, onChange: () => void): HTMLDivElem
   return row;
 }
 
-// The intro/credits part of the player settings menu; onChange re-renders the menu.
+// The intro/credits marking controls, shown in the enhancer panel on a show play page.
 export function buildIntroMenuSection(
   buttonClass: string,
   onChange: () => void
@@ -256,7 +259,7 @@ function updateSkipButton(video: HTMLVideoElement | null): void {
 }
 
 function ensureControls(): HTMLDivElement | null {
-  const playerContainer = document.getElementById('video_player');
+  const playerContainer = getPlayerContainer();
   if (!playerContainer) {
     return null;
   }
@@ -280,35 +283,52 @@ function ensureControls(): HTMLDivElement | null {
   return controls;
 }
 
-export function handleIntroTimeUpdate(video: HTMLVideoElement): void {
+function handleIntroTimeUpdate(video: HTMLVideoElement): void {
   if (!getShowKey() || !ensureControls()) {
     return;
   }
 
   const saved = getSavedTimes();
   const time = video.currentTime;
+  const episodeKey = getEpisodeKey();
   if (
     appState.settings.autoSkipIntro &&
-    skippedOnHash !== location.hash &&
+    skippedOnKey !== episodeKey &&
     markingStart === null &&
     isInIntro(getSavedIntro(), time)
   ) {
     skipIntroNow();
   }
 
-  // Reaching the credits starts the next-episode countdown instead of waiting for the end.
+  // Reaching the credits advances to the next episode (JW owns the playlist) instead of waiting.
   if (
     saved?.creditsFromEnd !== undefined &&
     Number.isFinite(saved.creditsFromEnd) &&
     appState.settings.autoSkipCredits &&
-    creditsTriggeredOnHash !== location.hash &&
+    isShowPlayPage() &&
+    creditsTriggeredOnKey !== episodeKey &&
     Number.isFinite(video.duration) &&
     !video.paused &&
     video.duration - time <= saved.creditsFromEnd
   ) {
-    creditsTriggeredOnHash = location.hash;
-    void startAutoNextCountdown({ force: true });
+    creditsTriggeredOnKey = episodeKey;
+    playNextEpisode();
   }
 
   updateSkipButton(video);
+}
+
+// Attaches a timeupdate handler to the player's video as it appears, once per video element.
+export function installIntroSkip(): void {
+  onDomChange(() => {
+    const video = getActiveVideo();
+    if (!video || boundVideos.has(video)) {
+      return;
+    }
+
+    boundVideos.add(video);
+    video.addEventListener('timeupdate', () => {
+      handleIntroTimeUpdate(video);
+    });
+  });
 }

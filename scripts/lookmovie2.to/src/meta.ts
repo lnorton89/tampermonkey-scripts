@@ -1,8 +1,8 @@
 /* ==UserScript==
 // @name         LookMovie2 Enhancer
 // @namespace    https://github.com/lnorton89/tampermonkey-scripts
-// @version      1.2.0
-// @description  Combines playback helpers with a persistent show watchlist for latest episode tracking.
+// @version      2.0.0
+// @description  Ad-countdown bypass, intro/credits skip, keyboard shortcuts and an optional ntfy phone remote for the redesigned LookMovie player.
 // @author       Lawrence
 // @match        *://*.lookmovie2.to/*
 // @grant        GM_getValue

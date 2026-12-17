@@ -1,11 +1,6 @@
 import { skipIntroNow } from './introSkip';
-import { playNextShowEpisode } from './player';
 import { togglePlaybackStats } from './playbackStats';
-import { stepPlaybackRate, togglePictureInPicture } from './playerMenu';
-
-function isShowPlayPage(): boolean {
-  return location.pathname.startsWith('/shows/play/');
-}
+import { hasPlayer, isShowPlayPage, playNextEpisode } from '../core/videoPlayer';
 
 function isTypingTarget(target: EventTarget | null): boolean {
   // The target can also be the document, which has neither property.
@@ -16,11 +11,11 @@ function isTypingTarget(target: EventTarget | null): boolean {
   );
 }
 
-// N next episode, S skip intro, Shift+> / Shift+< speed, P picture-in-picture, D playback stats. The site's own
-// hotkeys (space, arrows, F, M) are left alone.
+// N next episode (shows only), S skip intro, D playback stats. JW Player already handles space,
+// arrows, F, M, speed, PiP and its own next, so those are left alone.
 function handleKeydown(event: KeyboardEvent): void {
   if (
-    !document.getElementById('video_player') ||
+    !hasPlayer() ||
     event.ctrlKey ||
     event.metaKey ||
     event.altKey ||
@@ -33,24 +28,11 @@ function handleKeydown(event: KeyboardEvent): void {
   switch (event.key) {
     case 'n':
     case 'N':
-      handled = isShowPlayPage() && playNextShowEpisode();
+      handled = isShowPlayPage() && playNextEpisode();
       break;
     case 's':
     case 'S':
       handled = skipIntroNow();
-      break;
-    case '>':
-      stepPlaybackRate(1);
-      handled = true;
-      break;
-    case '<':
-      stepPlaybackRate(-1);
-      handled = true;
-      break;
-    case 'p':
-    case 'P':
-      void togglePictureInPicture();
-      handled = true;
       break;
     case 'd':
     case 'D':
@@ -66,24 +48,6 @@ function handleKeydown(event: KeyboardEvent): void {
   }
 }
 
-// The control bar's Next Episode button fires the site's switch-next-episode event, which steps from
-// the site's episode index, so it goes through the exact next episode after the URL's instead.
-function handleNextEpisodeButton(event: MouseEvent): void {
-  const target = event.target as Partial<Element> | null;
-  const button =
-    target && typeof target.closest === 'function'
-      ? target.closest('.vjs-next-episode-button')
-      : null;
-  if (!button || !isShowPlayPage()) {
-    return;
-  }
-
-  event.preventDefault();
-  event.stopImmediatePropagation();
-  playNextShowEpisode();
-}
-
 export function installPlayerShortcuts(): void {
   document.addEventListener('keydown', handleKeydown, true);
-  document.addEventListener('click', handleNextEpisodeButton, true);
 }

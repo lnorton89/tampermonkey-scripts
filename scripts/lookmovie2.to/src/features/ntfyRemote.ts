@@ -17,29 +17,21 @@ import {
   SCRIPT_ID,
 } from '../config/constants';
 import { appState } from '../core/state';
-import type { WatchlistEntry } from '../core/storage';
-import {
-  decodeInlineJsString,
-  getElementImageUrl,
-  normalizeImageUrl,
-  readWindowRecord,
-  readWindowValue,
-  toText,
-} from '../core/utils';
-import { formatEpisodeWithTitle } from './episodeTitles';
-import { isMoviePlayPage } from './pages';
-import { notifyUiChanged } from '../ui/events';
+import { notifyUiChanged } from '../core/events';
+import { getElementImageUrl, normalizeImageUrl, toText } from '../core/utils';
 import {
   getActiveVideo,
+  getEpisodeLabel,
+  isShowPlayPage,
   pauseActiveVideo,
-  playNextShowEpisode,
   playActiveVideo,
+  playNextEpisode,
   seekActiveVideoBy,
   setActiveVideoMuted,
   setActiveVideoVolume,
   toggleActiveVideoFullscreen,
   toggleActiveVideoPlayback,
-} from './player';
+} from '../core/videoPlayer';
 
 interface NotificationPayload {
   topic: string;
@@ -51,8 +43,6 @@ interface NotificationPayload {
   click: string;
   actions: UnknownRecord[];
 }
-
-const showPosterCache = new Map<string, string>();
 
 function setStatus(status: NtfyStatus, message = ''): void {
   appState.ntfyRemoteStatus = status;
@@ -72,7 +62,6 @@ function getConfig(): NtfyConfig {
 }
 
 // Subscribing, reconnecting, tab ownership and command parsing are shared with other scripts.
-// Handlers are wrapped so the player module can finish loading first (the two import each other).
 const remote = createNtfyRemote({
   scriptId: SCRIPT_ID,
   siteName: 'LookMovie',
@@ -87,7 +76,7 @@ const remote = createNtfyRemote({
     toggle: () => toggleActiveVideoPlayback(),
     seekBy: (seconds) => seekActiveVideoBy(seconds),
     fullscreen: () => toggleActiveVideoFullscreen(),
-    next: () => playNextShowEpisode(),
+    next: () => playNextEpisode(),
     setMuted: (muted) => setActiveVideoMuted(muted),
     setVolume: (percent) => setActiveVideoVolume(percent),
   },
@@ -109,27 +98,6 @@ export function releaseNtfyRemoteTab(): void {
   remote.release();
 }
 
-function isShowPlayPage(): boolean {
-  return location.pathname.startsWith('/shows/play/');
-}
-
-function getShowStorage(): UnknownRecord {
-  return readWindowRecord('show_storage', 'show');
-}
-
-function getMovieStorage(): UnknownRecord {
-  return readWindowRecord('movie_storage', 'movie');
-}
-
-function isMoviePlaybackContext(): boolean {
-  if (isMoviePlayPage()) {
-    return true;
-  }
-
-  const movieStorage = getMovieStorage();
-  return !isShowPlayPage() && !!(movieStorage.id_movie || movieStorage.title || movieStorage.slug);
-}
-
 function buildPlayerActions(config: NtfyConfig): UnknownRecord[] {
   const actions = [
     buildAction(config, 'Play/Pause', 'toggle'),
@@ -138,8 +106,6 @@ function buildPlayerActions(config: NtfyConfig): UnknownRecord[] {
 
   if (isShowPlayPage()) {
     actions.push(buildAction(config, 'Next', 'next'));
-  } else if (isMoviePlaybackContext()) {
-    actions.push(buildAction(config, '-30s', 'seek -30'));
   } else {
     actions.push(buildAction(config, '+30s', 'seek 30'));
   }
@@ -147,13 +113,10 @@ function buildPlayerActions(config: NtfyConfig): UnknownRecord[] {
   return actions;
 }
 
-function formatTitleWithYear(title: unknown, year?: unknown): string {
+function formatTitleWithYear(title: unknown): string {
   const normalizedTitle = toText(title || '')
     .replace(/\s+/g, ' ')
     .trim();
-  const normalizedYear =
-    typeof year === 'string' || typeof year === 'number' ? String(year).trim() : '';
-
   if (!normalizedTitle) {
     return '';
   }
@@ -168,154 +131,29 @@ function formatTitleWithYear(title: unknown, year?: unknown): string {
     return `${compactTitle} (${compactYearMatch[2] ?? ''})`;
   }
 
-  if (normalizedYear && !normalizedTitle.endsWith(`(${normalizedYear})`)) {
-    return `${normalizedTitle} (${normalizedYear})`;
-  }
-
   return normalizedTitle;
 }
 
 function getPlayerTitle(): string {
-  const showStorage = getShowStorage();
-  const movieStorage = getMovieStorage();
-  const structuredTitle =
-    typeof showStorage.title === 'string' && showStorage.title.trim()
-      ? formatTitleWithYear(showStorage.title, showStorage.year)
-      : typeof movieStorage.title === 'string' && movieStorage.title.trim()
-        ? formatTitleWithYear(movieStorage.title, movieStorage.year)
-        : '';
-
-  if (structuredTitle) {
-    return structuredTitle;
-  }
-
-  const heading =
-    document.querySelector('h1')?.textContent ||
-    document.querySelector('.movie-title, .film-title, .show-title')?.textContent ||
-    document.title ||
-    'LookMovie2';
-
-  return formatTitleWithYear(heading) || 'LookMovie2';
-}
-
-function getRouteEpisodeLabel(): string {
-  const match = /^#S(\d+)-E(\d+)-(\d+)$/i.exec(location.hash);
-  if (!match) {
-    return '';
-  }
-
-  return formatEpisodeWithTitle({
-    season: Number(match[1]),
-    episode: Number(match[2]),
-    idEpisode: Number(match[3]),
-  });
-}
-
-function getCurrentShowWatchlistEntry(): WatchlistEntry | null {
-  const showStorage = getShowStorage();
-  const idShow = Number(
-    readWindowValue('id_show') || showStorage.id_show || showStorage.idShow || 0
-  );
-  const entries = Object.values(appState.watchlistStore.shows);
-
-  if (idShow) {
-    const entry = entries.find((watchlistEntry) => watchlistEntry.idShow === idShow);
-    if (entry) {
-      return entry;
-    }
-  }
-
-  const slug = toText(showStorage.slug || '').trim();
-  return slug ? appState.watchlistStore.shows[slug] || null : null;
-}
-
-function getCurrentShowSlug(): string {
-  const showStorage = getShowStorage();
-  const watchlistEntry = getCurrentShowWatchlistEntry();
-  const pathMatch = /\/shows\/view\/([^/?#]+)/i.exec(location.pathname);
-  const showLink = document.querySelector('a[href*="/shows/view/"]');
-  const linkMatch = showLink?.getAttribute('href')?.match(/\/shows\/view\/([^/?#]+)/i);
-
-  return (
-    toText(showStorage.slug || '').trim() ||
-    toText(showStorage.seo_url || '').trim() ||
-    String(watchlistEntry?.slug || '').trim() ||
-    (pathMatch?.[1] ?? '') ||
-    (linkMatch?.[1] ?? '')
-  );
-}
-
-function getShowPosterFromViewPage(slug: string): Promise<string> {
-  if (!slug) {
-    return Promise.resolve('');
-  }
-
-  if (showPosterCache.has(slug)) {
-    return Promise.resolve(showPosterCache.get(slug) || '');
-  }
-
-  return fetch(`/shows/view/${encodeURIComponent(slug)}`, { credentials: 'same-origin' })
-    .then((response) => {
-      if (!response.ok) {
-        throw new Error(`Show poster request failed with HTTP ${response.status}`);
-      }
-
-      return response.text();
-    })
-    .then((html) => {
-      const posterMatch = /poster_medium:\s*'((?:\\'|[^'])*)'/.exec(html);
-      const posterUrl = normalizeImageUrl(posterMatch ? decodeInlineJsString(posterMatch[1]) : '');
-      showPosterCache.set(slug, posterUrl);
-      return posterUrl;
-    })
-    .catch((error: unknown) => {
-      console.warn(`[${SCRIPT_ID}] Could not resolve show poster for ntfy attachment.`, error);
-      showPosterCache.set(slug, '');
-      return '';
-    });
+  const heading = document.querySelector('h1')?.textContent?.trim();
+  const title = heading || document.title || 'LookMovie';
+  return formatTitleWithYear(title) || 'LookMovie';
 }
 
 function getPlayerPosterUrl(): string {
   const video = getActiveVideo();
-  const movieStorage = getMovieStorage();
-  const showStorage = getShowStorage();
-  const showWatchlistEntry = getCurrentShowWatchlistEntry();
+  const ogImage = document.querySelector('meta[property="og:image"]')?.getAttribute('content');
   const posterNode = document.querySelector(
-    [
-      'meta[property="og:image"]',
-      '.movie__poster[data-background-image]',
-      '.movie__poster[style*="background-image"]',
-      '.movie-single-ct img[data-src]',
-      '.movie-single-ct img[src]',
-      '.internal-page-container img[data-src]',
-      '.internal-page-container img[src]',
-      '[data-background-image]',
-      '[style*="background-image"]',
-      'img[data-src-portrait]',
-      'img[data-src]',
-    ].join(', ')
+    ['.video-player img', 'img[src*="/images/p/"]', 'img[src*="lmscript"]', 'img[data-src]'].join(
+      ', '
+    )
   );
 
   return (
     normalizeImageUrl(video?.getAttribute('poster')) ||
-    normalizeImageUrl(movieStorage.movie_poster) ||
-    normalizeImageUrl(movieStorage.poster_medium) ||
-    normalizeImageUrl(showStorage.poster_medium) ||
-    normalizeImageUrl(showStorage.poster_large) ||
-    normalizeImageUrl(showStorage.poster_original) ||
-    normalizeImageUrl(showStorage.poster) ||
-    normalizeImageUrl(showWatchlistEntry?.poster) ||
+    normalizeImageUrl(ogImage) ||
     getElementImageUrl(posterNode)
   );
-}
-
-function resolvePlayerPosterUrl(): Promise<string> {
-  const posterUrl = getPlayerPosterUrl();
-  if (posterUrl || !isShowPlayPage()) {
-    return Promise.resolve(posterUrl);
-  }
-
-  return getShowPosterFromViewPage(getCurrentShowSlug());
 }
 
 function sendBinaryRequest(
@@ -441,10 +279,10 @@ export function publishPlayerNotification(reason = 'update'): boolean {
 
   const isPaused = video.paused;
   const title = getPlayerTitle();
-  const episodeLabel = getRouteEpisodeLabel();
+  const episodeLabel = getEpisodeLabel();
   const payload: NotificationPayload = {
     topic: displayTopic,
-    title: isPaused ? 'Paused on LookMovie2' : 'Playing on LookMovie2',
+    title: isPaused ? 'Paused on LookMovie' : 'Playing on LookMovie',
     message: episodeLabel ? `${title} - ${episodeLabel}` : title,
     tags: ['tv'],
     priority: 3,
@@ -455,8 +293,7 @@ export function publishPlayerNotification(reason = 'update'): boolean {
 
   appState.ntfyLastNotificationAt = Date.now();
 
-  resolvePlayerPosterUrl()
-    .then((posterUrl) => sendPlayerNotificationPayload(config, displayTopic, payload, posterUrl))
+  sendPlayerNotificationPayload(config, displayTopic, payload, getPlayerPosterUrl())
     .then(() => {
       setStatus('connected', `Updated Android player notification (${reason}).`);
     })
@@ -478,4 +315,22 @@ export function startNtfyRemote(): boolean {
 
 export function restartNtfyRemote(): boolean {
   return remote.restart();
+}
+
+// Publishes the current play/pause state when the player's video state changes.
+export function watchPlayerForNtfy(): void {
+  const bound = new WeakSet<HTMLVideoElement>();
+  const bind = (): void => {
+    const video = getActiveVideo();
+    if (!video || bound.has(video)) {
+      return;
+    }
+
+    bound.add(video);
+    video.addEventListener('play', () => publishPlayerNotification('play'));
+    video.addEventListener('pause', () => publishPlayerNotification('pause'));
+  };
+
+  bind();
+  window.setInterval(bind, 2000);
 }
